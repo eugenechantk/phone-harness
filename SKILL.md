@@ -83,10 +83,18 @@ raises a clear message (call `connection_state()` yourself to check —
 
 ## Gotchas
 
-- **Unfocused input is swallowed silently.** The window must be frontmost;
-  helpers call `activate()` but if a click steals focus mid-task, re-activate.
+- **The user keeps their machine.** On the default background backend nothing
+  is taken from them: the cursor never moves, the window never raises, and
+  since `_SLPSSetFrontProcessWithOptions` became opt-in
+  (`PHONE_HARNESS_TAKE_FOCUS`, default off) focus never changes either —
+  measured 0 focus changes across an 87-second, 39-action burst while the user
+  worked. Do **not** set `PHONE_HARNESS_BACKGROUND=0`: the foreground backend
+  teleports the physical pointer to each tap.
 - **The window is a video stream.** macOS accessibility sees nothing inside
   it; AppleScript `click at` fails silently. Only HID-level CGEvents work.
+- **Swiping on the Today View opens widget edit mode** — the drag reads as a
+  long press, and the minus badges delete widgets. Tap **Done** to escape, and
+  reach the Home Screen with `press("cmd+1")` rather than swiping there.
 - **The window moves.** Never cache coordinates across calls; `ocr()` and
   `swipe()` re-query bounds every time.
 - **Unlocking the physical phone pauses the session** ("iPhone in Use"). Do not
