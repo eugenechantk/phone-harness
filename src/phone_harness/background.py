@@ -34,7 +34,7 @@ Keyboard (type_text/press) still briefly activates the window: the keyboard
 event-record layout isn't implemented yet, so those fall back to the mirror
 path. Mouse actions are fully background.
 """
-import ctypes, ctypes.util, struct, tempfile, time
+import ctypes, ctypes.util, os, struct, tempfile, time
 from pathlib import Path
 
 import Quartz
@@ -65,6 +65,25 @@ _sky.SLPSPostEventRecordTo.argtypes = [ctypes.POINTER(_PSN), ctypes.c_void_p]
 _KCPS_USER_GENERATED = 0x200
 # CGSEventType values (share the CGEventType numbering)
 _LMOUSE_DOWN, _LMOUSE_UP, _LMOUSE_DRAGGED = 1, 2, 6
+
+# _SLPSSetFrontProcessWithOptions makes iPhone Mirroring the ACTIVE app. yabai
+# calls it because focusing a window is its whole purpose; here it is the one
+# thing that takes the machine away from the user — it fires on every event, so
+# a burst of taps yanks focus back several times a second and the user's clicks
+# stop landing (measured: 30 focus flips in a 30s tap-only burst).
+#
+# It turns out not to be needed to DELIVER events. With it skipped, mouse input
+# still lands (5/5 swipes moved the phone) and the user's app kept focus for the
+# entire burst. So default to leaving focus alone; set PHONE_HARNESS_TAKE_FOCUS=1
+# to restore the old behaviour if some macOS build does need it.
+_TAKE_FOCUS = os.environ.get("PHONE_HARNESS_TAKE_FOCUS", "0").lower() in (
+    "1", "true", "yes")
+
+
+def _set_front(psn, wid):
+    if _TAKE_FOCUS:
+        _sky._SLPSSetFrontProcessWithOptions(
+            ctypes.byref(psn), wid, _KCPS_USER_GENERATED)
 
 
 # --- window / app state (reused from mirror; none of these activate) ---
@@ -136,7 +155,7 @@ def _post(pid, wid, etype, gx, gy, lx, ly):
     buf[0x08] = etype
     psn = _PSN()
     _appserv.GetProcessForPID(pid, ctypes.byref(psn))
-    _sky._SLPSSetFrontProcessWithOptions(ctypes.byref(psn), wid, _KCPS_USER_GENERATED)
+    _set_front(psn, wid)
     _sky.SLPSPostEventRecordTo(ctypes.byref(psn), ctypes.byref(buf))
 
 
@@ -216,7 +235,7 @@ def _make_key(pid, wid):
         buf[0x20 + i] = 0xff            # blanked location => "focus", not a click
     psn = _PSN()
     _appserv.GetProcessForPID(pid, ctypes.byref(psn))
-    _sky._SLPSSetFrontProcessWithOptions(ctypes.byref(psn), wid, _KCPS_USER_GENERATED)
+    _set_front(psn, wid)
     buf[0x08] = _LMOUSE_DOWN
     _sky.SLPSPostEventRecordTo(ctypes.byref(psn), ctypes.byref(buf))
     buf[0x08] = _LMOUSE_UP
