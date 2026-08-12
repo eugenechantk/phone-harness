@@ -6,7 +6,10 @@ requires-python = ">=3.10"
 dependencies = [
     "pyobjc-framework-Quartz",
     "pyobjc-framework-Vision",
-    "pyobjc-framework-AppKit",
+    # AppKit ships inside pyobjc-framework-Cocoa; there is no
+    # pyobjc-framework-AppKit on PyPI, so naming it made every resolving
+    # installer (uv, poetry, plain pip) fail on a clean machine.
+    "pyobjc-framework-Cocoa",
     "pyobjc-framework-ApplicationServices",
 ]
 
