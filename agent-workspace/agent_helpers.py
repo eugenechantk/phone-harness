@@ -43,6 +43,41 @@ def focus_preserved(delay=0.3):
     return _cm()
 
 
+def assert_live():
+    """Raise unless the phone view is actually rendering.
+
+    When the Mac locks (or the screen sleeps), iPhone Mirroring stops drawing
+    and every capture comes back blank white — while taps and keystrokes still
+    post without error. Nothing raises, so a test loop reads this as "the
+    screen didn't change" and produces confident, entirely fictional results.
+    Cost us an hour of contradictory scroll measurements on 2026-08-12.
+
+    Call this before any measurement loop, and after anything that might have
+    idled. Cheap: one window-list query plus the OCR you were going to do.
+    """
+    import Quartz
+    from phone_harness.helpers import ocr
+
+    wins = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID)
+    for w in wins:
+        if w.get("kCGWindowOwnerName") == "loginwindow":
+            b = w.get("kCGWindowBounds", {})
+            if b.get("Width", 0) >= 1000 and b.get("Height", 0) >= 500:
+                raise RuntimeError(
+                    "The Mac is locked (loginwindow covers the screen), so "
+                    "iPhone Mirroring is not rendering and every capture will "
+                    "be blank. Unlock the Mac, then retry — input may still "
+                    "post, but you would be working blind.")
+    if not ocr():
+        raise RuntimeError(
+            "The phone view is blank — no text at all in the capture. The "
+            "mirroring window is not rendering (Mac locked/asleep, session "
+            "paused, or the app is showing another window). Do not measure "
+            "through this; get the phone view back first.")
+    return True
+
+
 def tap_icon(label, index=0):
     """Tap a Home-Screen app icon by its label.
 
@@ -57,3 +92,33 @@ def tap_icon(label, index=0):
     h = hits[index]
     tap(h["x"], h["y"] - 35)
     return h
+
+
+def apple_password_gate(env_path="~/.claude/skills/phone-harness/.env", confirm=True):
+    """If the App Store 'Enter the password for ... to authorize this transaction'
+    sheet is showing, type the stored Apple Account password and tap Confirm.
+
+    Password comes from APPLE_ACCOUNT_PASSWORD in env_path (mode 600). Returns
+    True if a gate was handled, False if no gate is on screen.
+    """
+    import os, re
+    from phone_harness.helpers import ocr, tap, type_text, wait_stable
+    rows = ocr()
+    if not any(re.search(r"authorize this transaction|Enter the password for", t["text"], re.I) for t in rows):
+        return False
+    pw = None
+    for line in open(os.path.expanduser(env_path)):
+        if line.startswith("APPLE_ACCOUNT_PASSWORD="):
+            pw = line.split("=", 1)[1].strip().strip("'\"")
+    if not pw:
+        raise RuntimeError(f"APPLE_ACCOUNT_PASSWORD not found in {env_path}")
+    field = [t for t in rows if t["text"].strip() == "Password"]
+    if not field:
+        raise RuntimeError("password gate visible but no Password field found")
+    tap(field[0]["x"], field[0]["y"]); wait_stable(1)
+    type_text(pw); wait_stable(0.5)
+    if confirm:
+        btn = [t for t in ocr() if t["text"].strip() == "Confirm"]
+        if btn:
+            tap(btn[0]["x"], btn[0]["y"]); wait_stable(3)
+    return True

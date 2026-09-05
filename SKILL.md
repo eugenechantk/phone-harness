@@ -65,6 +65,56 @@ hard to reverse: sending a message, posting, purchasing, deleting, changing
 settings. Navigating and reading for the user's own task is fine, but don't
 linger in personal content (Messages, Photos, Mail) beyond what the task needs.
 
+## Running from lfg / tmux sessions (no focus stealing)
+
+Claude sessions under lfg run inside a tmux server, which macOS treats as its own
+TCC-responsible process with no Screen Recording or Accessibility grants, so a bare
+`phone-harness` call fails with `CGWindowListCreateImage returned nothing`. **Do not
+work around this by spawning an iTerm2 window or setting `PHONE_HARNESS_TAKE_FOCUS=1`
+— both hijack Eugene's keyboard, which defeats the harness's whole design.**
+
+Use the launchd-hosted runner instead. It is a persistent LaunchAgent
+(`com.eugenechan.phone-harness-runner`, code in `~/.phone-harness/runner/`) whose Python
+binary holds the grants, so every call runs with no window and no focus change:
+
+```bash
+ph-run - <<'PY'
+print(screen_info())
+PY
+```
+
+Same helpers, same heredoc style as `phone-harness`. Scripts go through
+`~/.phone-harness/spool/`; output and exit code come back in place. If `ph-run`
+times out, check `launchctl print gui/$(id -u)/com.eugenechan.phone-harness-runner`
+and `~/.phone-harness/runner/runner.log`. After a Homebrew Python upgrade the TCC
+grants may need re-toggling for the new binary; the log's first line reports both.
+
+## If typing silently does nothing
+
+`tap`/`press("cmd+1")` work but `type_text` lands nothing: check
+`NSWorkspace.sharedWorkspace().frontmostApplication()`. On 2026-09-05 a windowless
+`UserNotificationCenter` process (a system alert agent left over from a TCC prompt) had
+been stuck as the active app for two days and swallowed all plain keystrokes, while menu
+shortcuts still got through. `kill -TERM <its pid>` fixed it instantly; launchd respawns it
+on demand. Do **not** reach for `PHONE_HARNESS_TAKE_FOCUS=1`; that was never the real fix.
+
+## Apple password gate
+
+Apple sometimes answers a purchase tap with "Enter the password for <account> to
+authorize this transaction." Eugene's Apple Account password is stored in
+`~/.claude/skills/phone-harness/.env` as `APPLE_ACCOUNT_PASSWORD` (mode 600, gitignored).
+Handle the gate with the agent helper, never by asking him to type it (it runs in the
+background like everything else; no focus change):
+
+```python
+import sys; sys.path.insert(0, "/Users/eugenechan/.phone-harness/agent-workspace")
+from agent_helpers import apple_password_gate
+apple_password_gate()   # types the password and taps Confirm if the sheet is showing
+```
+
+Only use it on Apple's own StoreKit/App Store sheet for a purchase Eugene asked for.
+Purchases themselves still follow the Consent section above.
+
 ## Connection is the user's job
 
 The harness never connects the phone for you. Connecting or resuming mirroring

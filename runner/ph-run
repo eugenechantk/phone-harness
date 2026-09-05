@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Run a phone-harness script through the launchd-hosted runner (no window, no focus change).
+# usage: ph-run <script.py>   or   ph-run - <<'PY' ... PY
+set -u
+SPOOL=~/.phone-harness/spool; mkdir -p $SPOOL
+NAME=job-$(date +%s%N 2>/dev/null || date +%s)-$$
+if [ "${1:-}" = "-" ] || [ $# -eq 0 ]; then cat > $SPOOL/$NAME.py.tmp; else cp "$1" $SPOOL/$NAME.py.tmp; fi
+mv $SPOOL/$NAME.py.tmp $SPOOL/$NAME.py
+for i in $(seq 1 1200); do [ -f $SPOOL/$NAME.rc ] && break; sleep 0.25; done
+if [ ! -f $SPOOL/$NAME.rc ]; then echo "[ph-run] timeout: runner not responding — is com.eugenechan.phone-harness-runner loaded? (launchctl print gui/$(id -u)/com.eugenechan.phone-harness-runner)"; exit 124; fi
+cat $SPOOL/$NAME.out; RC=$(cat $SPOOL/$NAME.rc); rm -f $SPOOL/$NAME.out $SPOOL/$NAME.rc
+exit $RC
