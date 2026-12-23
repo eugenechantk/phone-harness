@@ -12,6 +12,12 @@ for eyes, HID-level CGEvents for hands. For task-specific edits, use
 
 ## When Not to Use
 
+**For driving the phone (taps, typing, app launches, App Store installs, onboarding flows),
+prefer the `iphone-control` skill** — Appium XCUITest over USB, no Mirroring session to drop, and
+headless lock/unlock when the passcode is off. Use phone-harness when you need to *see* what
+XCUITest cannot (passcode entry, some payment sheets) or when the phone has a passcode and is locked.
+
+
 If the task is doable on the Mac or the web — a website, an API, an app with a
 web equivalent — do it there and leave the phone alone. Use phone-harness only
 when the task genuinely needs the phone: iOS-only apps, things tied to the
@@ -89,14 +95,16 @@ times out, check `launchctl print gui/$(id -u)/com.eugenechan.phone-harness-runn
 and `~/.phone-harness/runner/runner.log`. After a Homebrew Python upgrade the TCC
 grants may need re-toggling for the new binary; the log's first line reports both.
 
-## If typing silently does nothing
+## Typing needs a focus flip (taps do not)
 
-`tap`/`press("cmd+1")` work but `type_text` lands nothing: check
-`NSWorkspace.sharedWorkspace().frontmostApplication()`. On 2026-09-05 a windowless
-`UserNotificationCenter` process (a system alert agent left over from a TCC prompt) had
-been stuck as the active app for two days and swallowed all plain keystrokes, while menu
-shortcuts still got through. `kill -TERM <its pid>` fixed it instantly; launchd respawns it
-on demand. Do **not** reach for `PHONE_HARNESS_TAKE_FOCUS=1`; that was never the real fix.
+Plain keystrokes only reach iPhone Mirroring while it is the **active** app; `tap`,
+`scroll`, `long_press` and menu shortcuts like `press("cmd+1")` work fully in the
+background. So `type_text` silently lands nothing unless the mirroring window happens
+to be frontmost. Use `flip_type(text)` from `agent-workspace/agent_helpers.py`: it
+activates iPhone Mirroring, waits ~1s, types, and hands focus back to the previous app
+by pid + window id. Cost: the keyboard is Eugene's phone's for ~1.3s per call. Batch
+text into as few calls as possible and mention each flip when reporting. Never set
+`PHONE_HARNESS_TAKE_FOCUS=1` (it flips on every event, including taps).
 
 ## Apple password gate
 

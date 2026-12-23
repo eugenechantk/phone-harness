@@ -116,9 +116,45 @@ def apple_password_gate(env_path="~/.claude/skills/phone-harness/.env", confirm=
     if not field:
         raise RuntimeError("password gate visible but no Password field found")
     tap(field[0]["x"], field[0]["y"]); wait_stable(1)
-    type_text(pw); wait_stable(0.5)
+    flip_type(pw); wait_stable(0.5)
     if confirm:
         btn = [t for t in ocr() if t["text"].strip() == "Confirm"]
         if btn:
             tap(btn[0]["x"], btn[0]["y"]); wait_stable(3)
     return True
+
+
+def flip_type(text, settle=1.0):
+    """Type into the focused iOS field by activating iPhone Mirroring for ~settle+len
+    seconds, then handing focus straight back to whatever app was frontmost.
+
+    Plain keystrokes only reach iPhone Mirroring while it is the active app; taps,
+    scrolls and press() do not need this. The flip steals the keyboard for about
+    1.3s per call, so batch text into as few calls as possible and say so when you
+    use it. Restores the previous app by pid + front window id (an SLPS activate
+    with window id 0 does not restore reliably)."""
+    import ctypes, subprocess, time, Quartz
+    from phone_harness import background as bg, mirror
+    def lsfront():
+        asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+        out = subprocess.run(["lsappinfo", "info", "-only", "pid", "-app", asn], capture_output=True, text=True).stdout
+        m = __import__("re").search(r'"pid"=(\d+)', out); return int(m.group(1)) if m else None
+    def front_window_id(pid):
+        for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID):
+            if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer") == 0: return w["kCGWindowNumber"]
+        return 0
+    def activate(pid, wid):
+        psn = bg._PSN(); bg._appserv.GetProcessForPID(pid, ctypes.byref(psn))
+        bg._sky._SLPSSetFrontProcessWithOptions(ctypes.byref(psn), wid, 0x200)
+    pid, win = bg._ctx(); prev = lsfront(); prev_w = front_window_id(prev) if prev else 0
+    try:
+        if prev != pid: activate(pid, win["id"]); time.sleep(settle)
+        for i, line in enumerate(text.split("\n")):
+            if i: bg._key(pid, win["id"], mirror._KEYCODES["return"])
+            for ch in line:
+                code, shifted = mirror._keycode_for(ch)
+                if code is None: raise ValueError(f"cannot type {ch!r}")
+                bg._key(pid, win["id"], code, Quartz.kCGEventFlagMaskShift if shifted else 0); time.sleep(0.02)
+        time.sleep(0.1)
+    finally:
+        if prev and prev != pid: activate(prev, prev_w)
